@@ -1,0 +1,41 @@
+
+.databricks
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# mlflow local
+mlflow.db
+
+# Environment files
+.env.local
+.env
+
+# dev and examples
+dev/
+examples/

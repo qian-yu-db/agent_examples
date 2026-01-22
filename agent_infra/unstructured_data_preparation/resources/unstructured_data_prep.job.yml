@@ -1,0 +1,50 @@
+resources:
+  jobs:
+    unstructured_data_prep_job:
+      name: unstructured_data_prep_job
+
+      # Serverless environment configuration
+      environments:
+        - environment_key: serverless_env
+          spec:
+            client: "3"
+            dependencies:
+              - databricks-vectorsearch
+
+      tasks:
+        - task_key: parse_chunk_docs
+          environment_key: serverless_env
+          notebook_task:
+            notebook_path: ../notebooks/00_parse_chunk_docs.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              document_volume: ${var.document_volume}
+              table_prefix: ${var.table_prefix}
+              rebuild_tables: ${var.rebuild_tables}
+
+        - task_key: quality_filter
+          environment_key: serverless_env
+          depends_on:
+            - task_key: parse_chunk_docs
+          notebook_task:
+            notebook_path: ../notebooks/01_page_content_quality_filter.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              table_prefix: ${var.table_prefix}
+              rebuild_tables: ${var.rebuild_tables}
+
+        - task_key: create_vs_index
+          environment_key: serverless_env
+          depends_on:
+            - task_key: quality_filter
+          notebook_task:
+            notebook_path: ../notebooks/02-create-vs-index.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              table_prefix: ${var.table_prefix}
+              rebuild_tables: ${var.rebuild_tables}
+
+      max_concurrent_runs: 1

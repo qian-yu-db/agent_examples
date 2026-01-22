@@ -1,0 +1,25 @@
+# transformation configs
+transformation_config:
+    llm_endpoint_name: databricks-gpt-oss-120b
+    prompt: "Given the following stock ticker: [list your tickers here, e.g., AAPL, MSFT, GOOGl], return the company name. RETURN ONLY THE COMPANY NAME AND NOTHING ELSE."
+
+# chunk (page) quality filter configs
+chunk_quality_classify_config:
+  quality_classify_llm_config:
+    llm_endpoint_name: databricks-claude-sonnet-4
+    prompt: |
+      You are an expert and educator in the field of financial analysis and SEC documents. Below is an extract from an page extracted from an SEC filing. Evaluate whether the page has a high educational value and could be useful in generating an investment thesis and answering company-related questions. You should record your evaluation rating as a 1 if the page content is helpful or a 0 if the page contents is not helpful. Some guidelines for your scoring are provided below. \n\n
+      * Any pages containing financial information, tables or metrics are considered helpful and should be given a 1
+      * Any pages containing an overview of the company and/or its operations are considered helpful and should be given a 1
+      * Any pages containing information about the company business model, risks, leadership, and management decisions are considered helpful and should be given a 1
+      * Any pages containing information about debts, securities, and issuances of any financial securities are considered helpful and should be given a 1
+      * Agendas and key topics for the document are considered helpful and should be given a 1
+      * Title pages and tables of contents are considered not helpful and should be given a 0
+      * RETURN THE SCORE (1 or 0) AND NOTHING ELSE
+
+      The Extract can be found below:
+
+# vector search configs
+vector_search_config:
+  embedding_model: databricks-gte-large-en
+  vector_search_endpoint: one-env-shared-endpoint-10

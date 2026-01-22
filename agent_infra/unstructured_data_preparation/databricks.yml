@@ -1,0 +1,30 @@
+bundle:
+  name: unstructured_data_prep
+
+variables:
+  catalog:
+    description: Unity Catalog name
+    default: fins_genai
+  schema:
+    description: Schema name for tables
+    default: agents
+  document_volume:
+    description: Volume name for SEC documents
+    default: sec_docs
+  table_prefix:
+    description: Prefix for table names
+    default: sec_docs
+  rebuild_tables:
+    description: Whether to rebuild tables (True/False)
+    default: "True"
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+
+  prod:
+    mode: production

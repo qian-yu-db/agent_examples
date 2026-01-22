@@ -1,0 +1,6 @@
+# global configs
+databricks_config:
+  catalog: fins_genai
+  schema: agents
+  financial_data_volume: financial_data
+rebuild_tables: True
