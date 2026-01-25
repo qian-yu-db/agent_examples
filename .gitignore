@@ -36,6 +36,9 @@ mlflow.db
 .env.local
 .env
 
-# dev and examples
-dev/
+# examples
 examples/
+
+# Claude Code                                                                                                                                     
+.claude/*                                                                                                                                         
+!.claude/CLAUDE.md  

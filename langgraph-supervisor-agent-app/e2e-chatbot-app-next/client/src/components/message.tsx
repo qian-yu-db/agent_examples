@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import React, { memo, useState } from 'react';
+import React, { memo, useState, useMemo } from 'react';
 import { AnimatedAssistantIcon } from './animation-assistant-icon';
 import { Response } from './elements/response';
 import { MessageContent } from './elements/message';
@@ -43,6 +43,13 @@ import {
   isApprovalStatusOutput,
 } from '@chat-template/ai-sdk-providers/mcp';
 import { useApproval } from '@/hooks/use-approval';
+import { useTurnTimer } from '@/hooks/use-turn-timer';
+import { TurnTimerBadge } from './elements/turn-timer';
+import {
+  AgentTrace,
+  AgentTraceTrigger,
+  AgentTraceContent,
+} from './elements/agent-trace';
 
 const PurePreviewMessage = ({
   message,
@@ -73,6 +80,9 @@ const PurePreviewMessage = ({
     sendMessage,
   });
 
+  // Turn timer for assistant messages
+  const turnTimer = useTurnTimer(isLoading && message.role === 'assistant');
+
   const attachmentsFromMessage = message.parts.filter(
     (part) => part.type === 'file',
   );
@@ -97,6 +107,80 @@ const PurePreviewMessage = ({
     [message.parts],
   );
 
+  // Classify parts into intermediate (agent trace) and final (main response)
+  const { intermediateParts, finalParts, agentSteps, currentAgentName } =
+    useMemo(() => {
+      if (!partSegments || message.role !== 'assistant') {
+        return {
+          intermediateParts: [],
+          finalParts: partSegments || [],
+          agentSteps: [],
+          currentAgentName: null as string | null,
+        };
+      }
+
+      const intermediate: typeof partSegments = [];
+      const final: typeof partSegments = [];
+      const agents: string[] = [];
+      let lastAgentName: string | null = null;
+
+      // Find the index of the last tool call or name part
+      let lastIntermediateIndex = -1;
+      for (let i = partSegments.length - 1; i >= 0; i--) {
+        const [part] = partSegments[i];
+        const isIntermediate =
+          part.type === 'reasoning' ||
+          isNamePart(part) ||
+          part.type === `tool-${DATABRICKS_TOOL_CALL_ID}`;
+        if (isIntermediate) {
+          lastIntermediateIndex = i;
+          break;
+        }
+      }
+
+      // Classify each segment
+      partSegments.forEach((parts, index) => {
+        const [part] = parts;
+
+        // Track agent names from name parts
+        if (isNamePart(part)) {
+          const name = formatNamePart(part);
+          if (name && !agents.includes(name)) {
+            agents.push(name);
+          }
+          lastAgentName = name;
+        }
+
+        // Track agent names from tool calls
+        if (part.type === `tool-${DATABRICKS_TOOL_CALL_ID}`) {
+          const metadata =
+            'callProviderMetadata' in part
+              ? extractDatabricksMetadata(part)
+              : undefined;
+          const toolName = metadata?.toolName?.toString();
+          if (toolName && !agents.includes(toolName)) {
+            agents.push(toolName);
+          }
+          lastAgentName = toolName || lastAgentName;
+        }
+
+        // All parts up to and including the last intermediate go to intermediate
+        // Everything after goes to final
+        if (index <= lastIntermediateIndex) {
+          intermediate.push(parts);
+        } else {
+          final.push(parts);
+        }
+      });
+
+      return {
+        intermediateParts: intermediate,
+        finalParts: final,
+        agentSteps: agents,
+        currentAgentName: lastAgentName,
+      };
+    }, [partSegments, message.role]);
+
   // Check if message only contains errors (no other content)
   const hasOnlyErrors = React.useMemo(() => {
     const nonErrorParts = message.parts.filter(
@@ -104,6 +188,201 @@ const PurePreviewMessage = ({
     );
     return errorParts.length > 0 && nonErrorParts.length === 0;
   }, [message.parts, errorParts.length]);
+
+  // Helper function to render a part segment
+  const renderPartSegment = (
+    parts: ChatMessage['parts'],
+    _index: number,
+    key: string,
+  ) => {
+    const [part] = parts;
+    const { type } = part;
+
+    if (type === 'reasoning' && part.text?.trim().length > 0) {
+      return (
+        <MessageReasoning
+          key={key}
+          isLoading={isLoading}
+          reasoning={part.text}
+        />
+      );
+    }
+
+    if (type === 'text') {
+      if (isNamePart(part)) {
+        return (
+          <Streamdown
+            key={key}
+            className="-mb-2 mt-0 border-l-4 pl-2 text-muted-foreground"
+          >{`# ${formatNamePart(part)}`}</Streamdown>
+        );
+      }
+      if (mode === 'view') {
+        return (
+          <div key={key}>
+            <MessageContent
+              data-testid="message-content"
+              className={cn({
+                'w-fit break-words rounded-2xl px-3 py-2 text-right text-white':
+                  message.role === 'user',
+                'bg-transparent px-0 py-0 text-left':
+                  message.role === 'assistant',
+              })}
+              style={
+                message.role === 'user'
+                  ? { backgroundColor: '#006cff' }
+                  : undefined
+              }
+            >
+              <Response>
+                {sanitizeText(joinMessagePartSegments(parts))}
+              </Response>
+            </MessageContent>
+          </div>
+        );
+      }
+
+      if (mode === 'edit') {
+        return (
+          <div key={key} className="flex w-full flex-row items-start gap-3">
+            <div className="size-8" />
+            <div className="min-w-0 flex-1">
+              <MessageEditor
+                key={message.id}
+                message={message}
+                setMode={setMode}
+                setMessages={setMessages}
+                regenerate={regenerate}
+              />
+            </div>
+          </div>
+        );
+      }
+    }
+
+    // Render Databricks tool calls and results
+    if (part.type === `tool-${DATABRICKS_TOOL_CALL_ID}`) {
+      const { toolCallId, input, state, errorText, output } = part;
+      const metadata =
+        'callProviderMetadata' in part
+          ? extractDatabricksMetadata(part)
+          : undefined;
+      const toolName = metadata?.toolName?.toString();
+
+      // Check if this is an MCP tool call
+      const isMcpApproval = isMcpApprovalRequest(metadata);
+      const mcpServerName = metadata?.mcpServerName?.toString();
+
+      // Determine approval status for MCP tools
+      const approvalStatus = getMcpApprovalState(output);
+
+      // When approved but only have approval status (not actual output), show as input-available
+      const effectiveState: ToolState =
+        isMcpApproval &&
+        approvalStatus === 'approved' &&
+        isApprovalStatusOutput(output)
+          ? 'input-available'
+          : state;
+
+      // Render MCP tool calls with special styling
+      if (isMcpApproval) {
+        return (
+          <McpTool key={toolCallId} defaultOpen={true}>
+            <McpToolHeader
+              serverName={mcpServerName}
+              toolName={toolName || 'mcp-tool'}
+              state={effectiveState}
+              approvalStatus={approvalStatus}
+            />
+            <McpToolContent>
+              <McpToolInput input={input} />
+              {approvalStatus === 'awaiting-approval' && (
+                <McpApprovalActions
+                  onApprove={() =>
+                    submitApproval({
+                      approvalRequestId: toolCallId,
+                      approve: true,
+                    })
+                  }
+                  onDeny={() =>
+                    submitApproval({
+                      approvalRequestId: toolCallId,
+                      approve: false,
+                    })
+                  }
+                  isSubmitting={isSubmitting && pendingApprovalId === toolCallId}
+                />
+              )}
+              {state === 'output-available' &&
+                !isApprovalStatusOutput(output) && (
+                  <ToolOutput
+                    output={
+                      errorText ? (
+                        <div className="rounded border p-2 text-red-500">
+                          Error: {errorText}
+                        </div>
+                      ) : (
+                        <div className="whitespace-pre-wrap font-mono text-sm">
+                          {typeof output === 'string'
+                            ? output
+                            : JSON.stringify(output, null, 2)}
+                        </div>
+                      )
+                    }
+                    errorText={undefined}
+                  />
+                )}
+            </McpToolContent>
+          </McpTool>
+        );
+      }
+
+      // Render regular tool calls
+      return (
+        <Tool key={toolCallId} defaultOpen={true}>
+          <ToolHeader type={toolName || 'tool-call'} state={effectiveState} />
+          <ToolContent>
+            <ToolInput input={input} />
+            {state === 'output-available' && (
+              <ToolOutput
+                output={
+                  errorText ? (
+                    <div className="rounded border p-2 text-red-500">
+                      Error: {errorText}
+                    </div>
+                  ) : (
+                    <div className="whitespace-pre-wrap font-mono text-sm">
+                      {typeof output === 'string'
+                        ? output
+                        : JSON.stringify(output, null, 2)}
+                    </div>
+                  )
+                }
+                errorText={undefined}
+              />
+            )}
+          </ToolContent>
+        </Tool>
+      );
+    }
+
+    // Support for citations/annotations
+    if (type === 'source-url') {
+      return (
+        <a
+          key={key}
+          href={part.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
+        >
+          <sup className="text-xs">[{part.title || part.url}]</sup>
+        </a>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <div
@@ -118,7 +397,13 @@ const PurePreviewMessage = ({
         })}
       >
         {message.role === 'assistant' && (
-          <AnimatedAssistantIcon size={14} isLoading={isLoading} />
+          <div className="flex items-center gap-2">
+            <AnimatedAssistantIcon size={14} isLoading={isLoading} />
+            <TurnTimerBadge
+              duration={turnTimer.duration}
+              isRunning={turnTimer.isRunning}
+            />
+          </div>
         )}
 
         <div
@@ -147,202 +432,35 @@ const PurePreviewMessage = ({
             </div>
           )}
 
-          {partSegments?.map((parts, index) => {
-            const [part] = parts;
-            const { type } = part;
-            const key = `message-${message.id}-part-${index}`;
+          {/* Render agent trace with intermediate parts for assistant messages */}
+          {message.role === 'assistant' && intermediateParts.length > 0 && (
+            <AgentTrace
+              isStreaming={isLoading}
+              stepCount={agentSteps.length}
+              currentAgentName={currentAgentName}
+            >
+              <AgentTraceTrigger />
+              <AgentTraceContent>
+                {intermediateParts.map((parts, index) =>
+                  renderPartSegment(
+                    parts,
+                    index,
+                    `message-${message.id}-intermediate-${index}`,
+                  ),
+                )}
+              </AgentTraceContent>
+            </AgentTrace>
+          )}
 
-            if (type === 'reasoning' && part.text?.trim().length > 0) {
-              return (
-                <MessageReasoning
-                  key={key}
-                  isLoading={isLoading}
-                  reasoning={part.text}
-                />
-              );
-            }
-
-            if (type === 'text') {
-              if (isNamePart(part)) {
-                return (
-                  <Streamdown
-                    key={key}
-                    className="-mb-2 mt-0 border-l-4 pl-2 text-muted-foreground"
-                  >{`# ${formatNamePart(part)}`}</Streamdown>
-                );
-              }
-              if (mode === 'view') {
-                return (
-                  <div key={key}>
-                    <MessageContent
-                      data-testid="message-content"
-                      className={cn({
-                        'w-fit break-words rounded-2xl px-3 py-2 text-right text-white':
-                          message.role === 'user',
-                        'bg-transparent px-0 py-0 text-left':
-                          message.role === 'assistant',
-                      })}
-                      style={
-                        message.role === 'user'
-                          ? { backgroundColor: '#006cff' }
-                          : undefined
-                      }
-                    >
-                      <Response>
-                        {sanitizeText(joinMessagePartSegments(parts))}
-                      </Response>
-                    </MessageContent>
-                  </div>
-                );
-              }
-
-              if (mode === 'edit') {
-                return (
-                  <div
-                    key={key}
-                    className="flex w-full flex-row items-start gap-3"
-                  >
-                    <div className="size-8" />
-                    <div className="min-w-0 flex-1">
-                      <MessageEditor
-                        key={message.id}
-                        message={message}
-                        setMode={setMode}
-                        setMessages={setMessages}
-                        regenerate={regenerate}
-                      />
-                    </div>
-                  </div>
-                );
-              }
-            }
-
-            // Render Databricks tool calls and results
-            if (part.type === `tool-${DATABRICKS_TOOL_CALL_ID}`) {
-              const { toolCallId, input, state, errorText, output } = part;
-              const metadata =
-                'callProviderMetadata' in part
-                  ? extractDatabricksMetadata(part)
-                  : undefined;
-              const toolName = metadata?.toolName?.toString();
-
-              // Check if this is an MCP tool call
-              const isMcpApproval = isMcpApprovalRequest(metadata);
-              const mcpServerName = metadata?.mcpServerName?.toString();
-
-              // Determine approval status for MCP tools
-              const approvalStatus = getMcpApprovalState(output);
-
-              // When approved but only have approval status (not actual output), show as input-available
-              const effectiveState: ToolState =
-                isMcpApproval &&
-                approvalStatus === 'approved' &&
-                isApprovalStatusOutput(output)
-                  ? 'input-available'
-                  : state;
-
-              // Render MCP tool calls with special styling
-              if (isMcpApproval) {
-                return (
-                  <McpTool key={toolCallId} defaultOpen={true}>
-                    <McpToolHeader
-                      serverName={mcpServerName}
-                      toolName={toolName || 'mcp-tool'}
-                      state={effectiveState}
-                      approvalStatus={approvalStatus}
-                    />
-                    <McpToolContent>
-                      <McpToolInput input={input} />
-                      {approvalStatus === 'awaiting-approval' && (
-                        <McpApprovalActions
-                          onApprove={() =>
-                            submitApproval({
-                              approvalRequestId: toolCallId,
-                              approve: true,
-                            })
-                          }
-                          onDeny={() =>
-                            submitApproval({
-                              approvalRequestId: toolCallId,
-                              approve: false,
-                            })
-                          }
-                          isSubmitting={
-                            isSubmitting && pendingApprovalId === toolCallId
-                          }
-                        />
-                      )}
-                      {state === 'output-available' &&
-                        !isApprovalStatusOutput(output) && (
-                          <ToolOutput
-                            output={
-                              errorText ? (
-                                <div className="rounded border p-2 text-red-500">
-                                  Error: {errorText}
-                                </div>
-                              ) : (
-                                <div className="whitespace-pre-wrap font-mono text-sm">
-                                  {typeof output === 'string'
-                                    ? output
-                                    : JSON.stringify(output, null, 2)}
-                                </div>
-                              )
-                            }
-                            errorText={undefined}
-                          />
-                        )}
-                    </McpToolContent>
-                  </McpTool>
-                );
-              }
-
-              // Render regular tool calls
-              return (
-                <Tool key={toolCallId} defaultOpen={true}>
-                  <ToolHeader
-                    type={toolName || 'tool-call'}
-                    state={effectiveState}
-                  />
-                  <ToolContent>
-                    <ToolInput input={input} />
-                    {state === 'output-available' && (
-                      <ToolOutput
-                        output={
-                          errorText ? (
-                            <div className="rounded border p-2 text-red-500">
-                              Error: {errorText}
-                            </div>
-                          ) : (
-                            <div className="whitespace-pre-wrap font-mono text-sm">
-                              {typeof output === 'string'
-                                ? output
-                                : JSON.stringify(output, null, 2)}
-                            </div>
-                          )
-                        }
-                        errorText={undefined}
-                      />
-                    )}
-                  </ToolContent>
-                </Tool>
-              );
-            }
-
-            // Support for citations/annotations
-            if (type === 'source-url') {
-              return (
-                <a
-                  key={key}
-                  href={part.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-                >
-                  <sup className="text-xs">[{part.title || part.url}]</sup>
-                </a>
-              );
-            }
-          })}
+          {/* Render final parts (main response) */}
+          {(message.role === 'user' ? partSegments : finalParts)?.map(
+            (parts, index) =>
+              renderPartSegment(
+                parts,
+                index,
+                `message-${message.id}-final-${index}`,
+              ),
+          )}
 
           {!isReadonly && !hasOnlyErrors && (
             <MessageActions
