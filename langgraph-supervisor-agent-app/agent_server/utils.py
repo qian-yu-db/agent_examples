@@ -53,8 +53,8 @@ def _sanitize_messages(messages: List[BaseMessage]) -> List[BaseMessage]:
     return sanitized
 
 
-class SanitizedChatDatabricks(ChatDatabricks):
-    """ChatDatabricks wrapper that sanitizes messages to fix MCP tool result schema issues."""
+class MCPChatDatabricks(ChatDatabricks):
+    """ChatDatabricks wrapper that handles MCP tool result schema compatibility with Databricks API."""
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         sanitized_messages = _sanitize_messages(messages)

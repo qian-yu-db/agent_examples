@@ -27,7 +27,7 @@ from mlflow.types.responses import (
 from agent_server.utils import (
     get_databricks_host_from_env,
     process_agent_astream_events,
-    SanitizedChatDatabricks as ChatDatabricks,  # Use sanitized version to fix MCP tool result schema
+    MCPChatDatabricks as ChatDatabricks,  # MCP-compatible ChatDatabricks
 )
 
 mlflow.langchain.autolog()
