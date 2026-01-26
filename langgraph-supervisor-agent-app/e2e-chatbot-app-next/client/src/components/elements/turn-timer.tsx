@@ -30,8 +30,9 @@ const formatDuration = (seconds: number): string => {
  */
 export const TurnTimerBadge = memo(
   ({ duration, isRunning, className }: TurnTimerBadgeProps) => {
-    // Don't show if duration is 0 and not running
-    if (duration === 0 && !isRunning) {
+    // Only hide if never ran (duration stayed 0)
+    // Show badge after completion to display final elapsed time
+    if (duration === 0) {
       return null;
     }
 

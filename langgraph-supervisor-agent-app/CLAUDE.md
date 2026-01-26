@@ -47,8 +47,12 @@ curl -X POST http://localhost:8000/invocations \
 supervisor-agent-app/
 ├── .env.local              # Python/agent env vars (Databricks auth)
 ├── pyproject.toml          # Python config (excludes frontend from build)
+├── package.json            # Root package.json (enables Node.js in Databricks Apps)
+├── app.yaml                # Databricks Apps configuration
 ├── agent_server/           # MLflow Responses API agent
-│   ├── agent.py            # Main agent logic, MCP servers, instructions
+│   ├── agent.py            # Main agent logic, MCP servers, supervisor
+│   ├── agent_config.yaml   # Agent configuration (endpoints, prompts, etc.)
+│   ├── self_query_retriever.py  # Self-querying retriever for SEC docs
 │   ├── start_server.py     # FastAPI server + MLflow setup
 │   └── utils.py            # Databricks auth helpers, stream processing
 ├── scripts/                # Python CLI scripts
@@ -249,3 +253,182 @@ uv add <package>
 # Node.js (frontend) - from e2e-chatbot-app-next/
 npm install <package>
 ```
+
+---
+
+## Self-Query Retriever
+
+The app uses a self-query retriever (`agent_server/self_query_retriever.py`) that converts natural language queries into structured metadata filters for vector search.
+
+### Key Configuration
+
+**Metadata Fields:**
+- `company_name` - Full company name (string)
+- `ticker` - Stock ticker in **LOWERCASE** (e.g., 'aapl', not 'AAPL')
+- `year` - Year as **STRING** (e.g., '2023', not 2023)
+
+**Dependencies (in `pyproject.toml`):**
+```toml
+"langchain-classic>=0.2.1",
+"langchain-community>=0.3.0",
+"databricks-vectorsearch>=0.40",
+"lark>=1.1.9",  # Required for query parsing
+```
+
+### Usage Pattern
+```python
+from agent_server.self_query_retriever import load_self_querying_retriever
+
+retriever = load_self_querying_retriever(
+    model=llm,
+    vs_index_name="catalog.schema.index_name",
+    vs_schema={"primary_key": "id", "text": "content", ...},
+    vs_endpoint_name="vector-search-endpoint",
+    workspace_url="https://workspace.cloud.databricks.com",
+    token=user_token  # OBO token for user authentication
+)
+
+# Convert to tool for LangGraph agent
+tool = retriever.as_tool(
+    name="search_10k_documents",
+    description="Search SEC 10-K documents with metadata filtering"
+)
+```
+
+### Common Issues
+
+**No results for known company/year:**
+- Verify ticker is lowercase in the vector index
+- Verify year is stored as string, not integer
+- Check few-shot examples use lowercase tickers
+
+---
+
+## Databricks Apps Hybrid Deployment (Python + Node.js)
+
+This app uses a hybrid architecture with Python backend and Node.js frontend.
+
+### Architecture
+
+```
+User Request → Port 8000 (Databricks exposed)
+                    ↓
+            AgentServer (Python/FastAPI)
+                    ↓
+        ┌──────────┴──────────┐
+        ↓                     ↓
+  /invocations          All other paths
+  /health               (proxied to frontend)
+  /responses                  ↓
+        ↓               Port 3000 (Node.js)
+   Backend handles      Frontend serves UI
+```
+
+### How Chat Proxy Works
+
+The `AgentServer` with `enable_chat_proxy=True` creates a reverse proxy middleware:
+
+```python
+# agent_server/start_server.py
+agent_server = AgentServer("ResponsesAgent", enable_chat_proxy=True)
+```
+
+- **Known routes** (`/invocations`, `/health`, `/responses`, `/agent/info`) → handled by backend
+- **All other routes** → proxied to frontend on `CHAT_APP_PORT` (default 3000)
+
+### Required for Hybrid Deployment
+
+**Root-level `package.json`** - Tells Databricks to install Node.js:
+```json
+{
+  "name": "supervisor-agent-app",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=20.0.0" }
+}
+```
+
+Without this file, Databricks Apps only installs Python runtime and `npm` commands fail.
+
+### Environment Variables (`app.yaml`)
+```yaml
+env:
+  - name: API_PROXY
+    value: "http://localhost:8000/invocations"
+  - name: CHAT_APP_PORT
+    value: "3000"
+  - name: CHAT_PROXY_TIMEOUT_SECONDS
+    value: "600"
+```
+
+---
+
+## Databricks Apps URL Scheme Fix
+
+### Problem
+In Databricks Apps, `DATABRICKS_HOST` environment variable does NOT include `https://` prefix.
+
+**Example:** `e2-demo-field-eng.cloud.databricks.com` (no scheme)
+
+This causes `VectorSearchClient` to fail:
+```
+Invalid URL 'e2-demo-field-eng.cloud.databricks.com/oidc/v1/token': No scheme supplied
+```
+
+### Solution
+Always add `https://` prefix when using `DATABRICKS_HOST`:
+
+```python
+db_host = os.environ.get("DATABRICKS_HOST")
+if db_host and not db_host.startswith("http"):
+    db_host = f"https://{db_host}"
+```
+
+This fix is applied in:
+- `agent_server/self_query_retriever.py` - for VectorSearchClient
+- `agent_server/agent.py` - for workspace_url passed to retriever
+
+---
+
+## Frontend Features
+
+The frontend (`e2e-chatbot-app-next`) includes:
+
+### Turn Timer
+Shows elapsed time for assistant responses with a clock icon.
+- **Component:** `client/src/components/elements/turn-timer.tsx`
+- **Hook:** `client/src/hooks/use-turn-timer.tsx`
+- **Integration:** `client/src/components/messages.tsx` tracks `turnStartTime`
+
+**Proxy-Compatible Implementation:**
+The timer uses `turnStartTime` passed from the Messages component (set when `status` becomes `'submitted'`). This ensures accurate timing through the MLflow chat proxy where streaming status may not be properly forwarded.
+
+```
+User sends message → status='submitted' → turnStartTime captured
+    ↓
+AwaitingResponseMessage shows with timer counting
+    ↓
+Assistant message appears, timer continues
+    ↓
+status='idle' → timer stops, shows final duration
+```
+
+### Agent Trace
+Collapsible UI showing agent steps and tool calls during streaming.
+- **Component:** `client/src/components/elements/agent-trace.tsx`
+- Shows "Working with [Agent Name]..." during streaming
+- Shows "[X] agent steps" when complete
+- Auto-collapses after response completes
+
+### Greeting & Suggestions
+Customized for the Magnificent Seven equity research assistant.
+- **Greeting:** `client/src/components/greeting.tsx`
+  - Title: "Equity Research Assistant"
+  - Subtitle: "I can help you analyze Magnificent Seven companies using SEC filings, financial data, and recent news."
+- **Suggestions:** `client/src/components/suggested-actions.tsx`
+  - "What are NVIDIA's key risk factors from their latest 10-K?"
+  - "Compare Apple and Microsoft revenue trends"
+  - "What sector is Tesla in and who are its competitors?"
+  - "Latest news on semiconductor industry"
+
+All features are integrated in `client/src/components/message.tsx`.
