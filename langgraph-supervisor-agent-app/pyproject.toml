@@ -13,6 +13,10 @@ dependencies = [
     "langgraph-supervisor>=0.0.1",
     "langchain-mcp-adapters>=0.1.11",
     "python-dotenv",
+    "langchain-classic>=0.2.1",
+    "langchain-community>=0.3.0",
+    "databricks-vectorsearch>=0.40",
+    "lark>=1.1.9",
 ]
 
 [tool.uv]

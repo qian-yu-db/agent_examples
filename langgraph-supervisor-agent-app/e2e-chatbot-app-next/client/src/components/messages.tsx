@@ -1,6 +1,6 @@
 import { PreviewMessage, AwaitingResponseMessage } from './message';
 import { Greeting } from './greeting';
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import equal from 'fast-deep-equal';
 import type { UseChatHelpers } from '@ai-sdk/react';
 import { useMessages } from '@/hooks/use-messages';
@@ -44,6 +44,24 @@ function PureMessages({
 
   useDataStream();
 
+  // Track when the current turn started (for timer display)
+  const [turnStartTime, setTurnStartTime] = useState<number | null>(null);
+  const prevStatusRef = useRef(status);
+
+  // Set turn start time when status becomes 'submitted'
+  useEffect(() => {
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (status === 'submitted' && prevStatus !== 'submitted') {
+      // New turn started
+      setTurnStartTime(Date.now());
+    } else if (status === 'idle' && turnStartTime !== null) {
+      // Turn completed - keep the start time for final duration display
+      // It will be cleared on next submission
+    }
+  }, [status, turnStartTime]);
+
   useEffect(() => {
     if (status === 'submitted') {
       requestAnimationFrame(() => {
@@ -57,6 +75,9 @@ function PureMessages({
       });
     }
   }, [status, messagesContainerRef]);
+
+  // Determine if we're in an active turn (submitted or streaming)
+  const isActiveTurn = status === 'submitted' || status === 'streaming';
 
   return (
     <div
@@ -76,6 +97,11 @@ function PureMessages({
               isLoading={
                 status === 'streaming' && messages.length - 1 === index
               }
+              isLastMessage={messages.length - 1 === index}
+              turnStartTime={
+                messages.length - 1 === index ? turnStartTime : null
+              }
+              isActiveTurn={isActiveTurn}
               setMessages={setMessages}
               addToolResult={addToolResult}
               sendMessage={sendMessage}
@@ -91,7 +117,7 @@ function PureMessages({
             messages.length > 0 &&
             messages[messages.length - 1].role === 'user' &&
             selectedModelId !== 'chat-model-reasoning' && (
-              <AwaitingResponseMessage />
+              <AwaitingResponseMessage turnStartTime={turnStartTime} />
             )}
 
           <div

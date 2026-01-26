@@ -54,6 +54,9 @@ import {
 const PurePreviewMessage = ({
   message,
   isLoading,
+  isLastMessage,
+  turnStartTime,
+  isActiveTurn,
   setMessages,
   addToolResult,
   sendMessage,
@@ -64,6 +67,9 @@ const PurePreviewMessage = ({
   chatId: string;
   message: ChatMessage;
   isLoading: boolean;
+  isLastMessage: boolean;
+  turnStartTime: number | null;
+  isActiveTurn: boolean;
   setMessages: UseChatHelpers<ChatMessage>['setMessages'];
   addToolResult: UseChatHelpers<ChatMessage>['addToolResult'];
   sendMessage: UseChatHelpers<ChatMessage>['sendMessage'];
@@ -81,7 +87,12 @@ const PurePreviewMessage = ({
   });
 
   // Turn timer for assistant messages
-  const turnTimer = useTurnTimer(isLoading && message.role === 'assistant');
+  // Uses turnStartTime from Messages component (set when status becomes 'submitted')
+  // This ensures accurate timing that works through proxies
+  const turnTimer = useTurnTimer(
+    isLastMessage && message.role === 'assistant' ? turnStartTime : null,
+    isActiveTurn,
+  );
 
   const attachmentsFromMessage = message.parts.filter(
     (part) => part.type === 'file',
@@ -494,6 +505,9 @@ export const PreviewMessage = memo(
   PurePreviewMessage,
   (prevProps, nextProps) => {
     if (prevProps.isLoading !== nextProps.isLoading) return false;
+    if (prevProps.isLastMessage !== nextProps.isLastMessage) return false;
+    if (prevProps.turnStartTime !== nextProps.turnStartTime) return false;
+    if (prevProps.isActiveTurn !== nextProps.isActiveTurn) return false;
     if (prevProps.message.id !== nextProps.message.id) return false;
     if (prevProps.requiresScrollPadding !== nextProps.requiresScrollPadding)
       return false;
@@ -503,8 +517,13 @@ export const PreviewMessage = memo(
   },
 );
 
-export const AwaitingResponseMessage = () => {
+export const AwaitingResponseMessage = ({
+  turnStartTime,
+}: {
+  turnStartTime: number | null;
+}) => {
   const role = 'assistant';
+  const turnTimer = useTurnTimer(turnStartTime, true);
 
   return (
     <div
@@ -513,7 +532,13 @@ export const AwaitingResponseMessage = () => {
       data-role={role}
     >
       <div className="flex items-start justify-start gap-3">
-        <AnimatedAssistantIcon size={14} isLoading={false} muted={true} />
+        <div className="flex items-center gap-2">
+          <AnimatedAssistantIcon size={14} isLoading={true} />
+          <TurnTimerBadge
+            duration={turnTimer.duration}
+            isRunning={turnTimer.isRunning}
+          />
+        </div>
 
         <div className="flex w-full flex-col gap-2 md:gap-4">
           <div className="p-0 text-muted-foreground text-sm">

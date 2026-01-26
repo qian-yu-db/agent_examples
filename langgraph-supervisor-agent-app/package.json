@@ -1,0 +1,14 @@
+{
+  "name": "supervisor-agent-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Supervisor Agent App with Python backend and Node.js frontend",
+  "scripts": {
+    "install:frontend": "cd e2e-chatbot-app-next && npm install",
+    "build:frontend": "cd e2e-chatbot-app-next && npm run build",
+    "start:frontend": "cd e2e-chatbot-app-next && npm run start"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

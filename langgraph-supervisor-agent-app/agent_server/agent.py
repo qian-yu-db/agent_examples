@@ -15,7 +15,7 @@ import mlflow
 from databricks_langchain import DatabricksMCPServer, DatabricksMultiServerMCPClient
 from langchain.agents import create_agent
 from langgraph_supervisor import create_supervisor
-from mlflow.genai.agent_server import invoke, stream
+from mlflow.genai.agent_server import invoke, stream, get_request_headers
 from mlflow.models import ModelConfig
 from mlflow.types.responses import (
     ResponsesAgentRequest,
@@ -29,6 +29,7 @@ from agent_server.utils import (
     process_agent_astream_events,
     MCPChatDatabricks as ChatDatabricks,  # MCP-compatible ChatDatabricks
 )
+from agent_server.self_query_retriever import load_self_querying_retriever
 
 mlflow.langchain.autolog()
 
@@ -63,6 +64,8 @@ WEB_SEARCH_UC_FUNCTIONS = _web_search_config.get("uc_functions")
 
 # Vector Search configuration
 VS_INDEX_NAME = _retriever_config.get("vs_index_name")
+VS_ENDPOINT_NAME = _retriever_config.get("vs_endpoint_name")
+VS_SCHEMA = _retriever_config.get("vs_schema")
 
 # Agent prompts from config
 COMPANY_INFO_PROMPT = _uc_function_config.get("prompt")
@@ -88,16 +91,6 @@ async def init_mcp_client() -> DatabricksMultiServerMCPClient:
                 name=f"company-{func_name.replace('search_company_information_by_', '')}",
             )
         )
-
-    # Vector Search for SEC documents
-    servers.append(
-        DatabricksMCPServer.from_vector_search(
-            catalog=CATALOG,
-            schema=SCHEMA,
-            index_name=VS_INDEX_NAME,
-            name="sec-document-search",
-        )
-    )
 
     # Genie for financial metrics
     servers.append(
@@ -135,9 +128,32 @@ async def init_agent():
 
     # Group tools by agent function
     company_tools = [t for t in all_tools if "company" in t.name.lower() or "ticker" in t.name.lower() or "sector" in t.name.lower()]
-    sec_tools = [t for t in all_tools if "sec" in t.name.lower() or "vector" in t.name.lower() or "document" in t.name.lower()]
     genie_tools = [t for t in all_tools if "genie" in t.name.lower() or "financial" in t.name.lower() or "metrics" in t.name.lower()]
     web_tools = [t for t in all_tools if "web" in t.name.lower() or "tavily" in t.name.lower() or "search_web" in t.name.lower()]
+
+    # Get user's forwarded token for Vector Search authentication (OBO)
+    headers = get_request_headers()
+    user_token = headers.get("x-forwarded-access-token") if headers else None
+    workspace_url = get_databricks_host_from_env()
+    # Ensure URL has https:// scheme
+    if workspace_url and not workspace_url.startswith("http"):
+        workspace_url = f"https://{workspace_url}"
+
+    # Create self-query retriever for SEC documents
+    self_query_retriever = load_self_querying_retriever(
+        model=retriever_llm,
+        vs_index_name=f"{CATALOG}.{SCHEMA}.{VS_INDEX_NAME}",
+        vs_schema=VS_SCHEMA,
+        vs_endpoint_name=VS_ENDPOINT_NAME,
+        workspace_url=workspace_url,
+        token=user_token
+    )
+    sec_retriever_tool = self_query_retriever.as_tool(
+        name="search_10k_documents",
+        description="Search SEC Form 10-K documents with automatic metadata filtering. "
+                    "Extracts company ticker (lowercase) and year from natural language queries. "
+                    "Use for finding risk factors, business strategy, financial statements, and MD&A."
+    )
 
     # Create sub-agents
     agents = []
@@ -150,13 +166,13 @@ async def init_agent():
             name="company_info_agent"
         ))
 
-    if sec_tools:
-        agents.append(create_agent(
-            model=retriever_llm,
-            tools=sec_tools,
-            system_prompt=SEC_RETRIEVER_PROMPT,
-            name="sec_document_retriever"
-        ))
+    # SEC document retriever with self-query capability
+    agents.append(create_agent(
+        model=retriever_llm,
+        tools=[sec_retriever_tool],
+        system_prompt=SEC_RETRIEVER_PROMPT,
+        name="sec_document_retriever"
+    ))
 
     if genie_tools:
         agents.append(create_agent(

@@ -6,37 +6,39 @@ const TICK_INTERVAL = 1000;
 export type TurnTimerState = {
   duration: number;
   isRunning: boolean;
-  startTime: number | null;
 };
 
 /**
  * Hook to track elapsed time for an assistant turn.
- * Starts timing when isStreaming becomes true, updates every second,
- * and stops when streaming ends.
+ *
+ * Uses the turn start time passed from the parent component (Messages)
+ * which is set when status becomes 'submitted'. This ensures accurate
+ * timing that works through proxies where streaming status may not
+ * be properly forwarded.
+ *
+ * @param turnStartTime - Timestamp when the turn started (from Messages component)
+ * @param isActiveTurn - Whether the turn is still active (submitted or streaming)
  */
-export const useTurnTimer = (isStreaming: boolean): TurnTimerState => {
+export const useTurnTimer = (
+  turnStartTime: number | null,
+  isActiveTurn: boolean,
+): TurnTimerState => {
   const [duration, setDuration] = useState(0);
-  const [startTime, setStartTime] = useState<number | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Start timer when streaming begins
+  // Update duration based on start time
   useEffect(() => {
-    if (isStreaming && startTime === null) {
-      const now = Date.now();
-      setStartTime(now);
-      setDuration(0);
+    if (turnStartTime === null) {
+      return;
     }
-  }, [isStreaming, startTime]);
 
-  // Update duration every second while streaming
-  useEffect(() => {
-    if (isStreaming && startTime !== null) {
-      // Update immediately
-      setDuration(Math.round((Date.now() - startTime) / MS_IN_S));
+    // Calculate initial duration
+    setDuration(Math.round((Date.now() - turnStartTime) / MS_IN_S));
 
-      // Set up interval for updates
+    // Set up interval for updates while turn is active
+    if (isActiveTurn) {
       intervalRef.current = setInterval(() => {
-        setDuration(Math.round((Date.now() - startTime) / MS_IN_S));
+        setDuration(Math.round((Date.now() - turnStartTime) / MS_IN_S));
       }, TICK_INTERVAL);
 
       return () => {
@@ -46,25 +48,19 @@ export const useTurnTimer = (isStreaming: boolean): TurnTimerState => {
         }
       };
     }
-  }, [isStreaming, startTime]);
+  }, [turnStartTime, isActiveTurn]);
 
-  // Finalize duration when streaming ends
+  // Cleanup on unmount
   useEffect(() => {
-    if (!isStreaming && startTime !== null) {
-      // Clear any running interval
+    return () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
-        intervalRef.current = null;
       }
-      // Calculate final duration
-      setDuration(Math.round((Date.now() - startTime) / MS_IN_S));
-      setStartTime(null);
-    }
-  }, [isStreaming, startTime]);
+    };
+  }, []);
 
   return {
     duration,
-    isRunning: isStreaming && startTime !== null,
-    startTime,
+    isRunning: isActiveTurn && turnStartTime !== null,
   };
 };

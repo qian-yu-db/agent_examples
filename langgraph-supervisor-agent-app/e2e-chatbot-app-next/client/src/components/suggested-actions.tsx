@@ -16,8 +16,10 @@ interface SuggestedActionsProps {
 function PureSuggestedActions({ chatId, sendMessage }: SuggestedActionsProps) {
   const { chatHistoryEnabled } = useAppConfig();
   const suggestedActions = [
-    'How can you help me?',
-    'Tell me something I might not know',
+    "What are NVIDIA's key risk factors from their latest 10-K?",
+    'Compare Apple and Microsoft revenue trends',
+    'What sector is Tesla in and who are its competitors?',
+    'Latest news on semiconductor industry',
   ];
 
   return (
