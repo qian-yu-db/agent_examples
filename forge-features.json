@@ -1,0 +1,264 @@
+{
+  "project": "agent_examples-shared-frontend-and-eval",
+  "created": "2026-04-11",
+  "domain": "agent-ops",
+  "spec_file": "forge-spec.md",
+  "phases": [
+    {
+      "name": "Phase 1: Core Setup & Data Infrastructure",
+      "features": [
+        {
+          "id": "F001",
+          "name": "Eval module scaffolding with pyproject.toml and directory structure",
+          "priority": 1,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/ directory exists with __init__.py, evaluate_agent.py, run_benchmarks.py, and conftest or utils module",
+            "eval/pyproject.toml defines dependencies: mlflow>=3.3.2, databricks-openai, pandas, python-dotenv",
+            "uv sync completes without errors in the eval/ directory"
+          ],
+          "dependencies": [],
+          "notes": "Standalone uv project so it can be run independently of any agent backend."
+        },
+        {
+          "id": "F002",
+          "name": "Shared frontend scaffolding with pyproject.toml and Gradio dependency",
+          "priority": 2,
+          "status": "failing",
+          "acceptance_criteria": [
+            "shared-frontend/ directory exists with app.py, pyproject.toml, and databricks.yml stub",
+            "pyproject.toml includes gradio, databricks-openai, mlflow>=3.3.2, python-dotenv",
+            "uv sync completes without errors in the shared-frontend/ directory"
+          ],
+          "dependencies": [],
+          "notes": "Gradio chosen for Python-only deployment (no Node.js build step)."
+        },
+        {
+          "id": "F003",
+          "name": "Eval dataset loader that converts TSV to mlflow.genai.evaluate format",
+          "priority": 3,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/data_loader.py loads plain-python-agent-app/eval_dataset.tsv and returns list of dicts",
+            "Each dict has structure {\"inputs\": {\"question\": str}, \"expectations\": {\"expected_facts\": list[str], \"expected_response\": str, \"category\": str, \"expected_tools\": str}}",
+            "expected_facts is derived by splitting expected_response into sentence-level facts",
+            "Loader supports optional category filter (e.g., load only 'sec_retrieval' questions)"
+          ],
+          "dependencies": ["F001"],
+          "notes": "The TSV has columns: request, expected_response, expected_retrieved_context, category, expected_tools. Map 'request' to inputs.question."
+        },
+        {
+          "id": "F004",
+          "name": "Agent registry configuration mapping agent names to endpoints",
+          "priority": 4,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/agent_registry.py defines AGENT_REGISTRY dict mapping agent_type string to config (app_name, local_module_path, is_async flag)",
+            "Registry includes entries for 'plain_python' and 'langgraph' agents",
+            "Registry entries for future agents (openai_sdk, claude_sdk) are present but marked as available=False",
+            "get_available_agents() returns only agents whose backend apps are accessible"
+          ],
+          "dependencies": ["F001"],
+          "notes": "This becomes the single source of truth for both eval and frontend to discover agent backends."
+        }
+      ]
+    },
+    {
+      "name": "Phase 2: Cross-Agent Evaluation Pipeline",
+      "features": [
+        {
+          "id": "F005",
+          "name": "predict_fn wrapper for deployed agent apps via DatabricksOpenAI",
+          "priority": 1,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/predict.py contains make_deployed_predict_fn(app_name: str) that returns a callable",
+            "The returned callable accepts question: str (unpacked kwarg) and returns str",
+            "Internally uses DatabricksOpenAI client.responses.create() with input=[{role: user, content: question}]",
+            "Extracts and returns response.output_text as the result string"
+          ],
+          "dependencies": ["F003", "F004"],
+          "notes": "This is the primary predict_fn path -- queries agents that are deployed as Databricks Apps."
+        },
+        {
+          "id": "F006",
+          "name": "predict_fn wrapper for local agent invocation (plain-python async)",
+          "priority": 2,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/predict.py contains make_local_predict_fn(agent_type: str) that returns a callable",
+            "For plain_python agent: imports PlainPythonAgent, wraps agent.run() with asyncio.run()",
+            "The returned callable accepts question: str and returns str",
+            "Handles import errors gracefully with clear error message if agent module not available"
+          ],
+          "dependencies": ["F003", "F004"],
+          "notes": "Useful for local development before deploying. Plain-python agent's run() is async, so must wrap with asyncio.run()."
+        },
+        {
+          "id": "F007",
+          "name": "Core evaluation script with Correctness, Safety, and Guidelines scorers",
+          "priority": 3,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/evaluate_agent.py has evaluate_agent(agent_type, predict_fn, categories=None) function",
+            "Configures three scorers: Correctness(), Safety(), Guidelines(name='citation_quality', guidelines='...')",
+            "Calls mlflow.genai.evaluate(data=eval_data, predict_fn=predict_fn, scorers=scorers)",
+            "Sets MLflow experiment name and tags the run with agent_type metadata"
+          ],
+          "dependencies": ["F005", "F006"],
+          "notes": "Guidelines scorer should check whether the agent cites sources and provides evidence-backed claims."
+        },
+        {
+          "id": "F008",
+          "name": "CLI entry point for single-agent evaluation",
+          "priority": 4,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/evaluate_agent.py is runnable via uv run python eval/evaluate_agent.py --agent-type plain_python",
+            "Supports --mode flag: 'deployed' (default) or 'local' to select predict_fn strategy",
+            "Supports --categories flag to filter eval dataset (e.g., --categories simple_fact,sec_retrieval)",
+            "Prints summary metrics (avg correctness, safety, guidelines scores) to stdout after completion"
+          ],
+          "dependencies": ["F007"],
+          "notes": "argparse-based CLI. Minimal but functional."
+        },
+        {
+          "id": "F009",
+          "name": "Benchmark runner that evaluates all available agents and compares results",
+          "priority": 5,
+          "status": "failing",
+          "acceptance_criteria": [
+            "eval/run_benchmarks.py discovers available agents from agent_registry",
+            "Runs evaluate_agent() for each available agent sequentially",
+            "Collects per-agent aggregate metrics into a comparison DataFrame",
+            "Prints a formatted comparison table showing all agents side-by-side with scores per scorer"
+          ],
+          "dependencies": ["F007", "F008"],
+          "notes": "Sequential execution is fine -- parallel would complicate error handling without much benefit for 2-4 agents."
+        },
+        {
+          "id": "F010",
+          "name": "Per-category breakdown in evaluation results",
+          "priority": 6,
+          "status": "failing",
+          "acceptance_criteria": [
+            "Evaluation results include per-category average scores (simple_fact, quantitative_financial, etc.)",
+            "run_benchmarks.py comparison table shows category-level breakdown per agent",
+            "Categories with fewer than 2 questions are flagged but still included"
+          ],
+          "dependencies": ["F009"],
+          "notes": "Leverages the 'category' column from eval_dataset.tsv to segment results."
+        }
+      ]
+    },
+    {
+      "name": "Phase 3: Shared Frontend App",
+      "features": [
+        {
+          "id": "F011",
+          "name": "Gradio chat interface with agent backend selector",
+          "priority": 1,
+          "status": "failing",
+          "acceptance_criteria": [
+            "shared-frontend/app.py launches a Gradio app with a Chatbot component and a Dropdown for agent selection",
+            "Dropdown lists available agents from the agent registry (plain_python, langgraph, etc.)",
+            "Submitting a message sends it to the selected agent via DatabricksOpenAI.responses.create()",
+            "Agent response text is displayed in the chat window"
+          ],
+          "dependencies": ["F002", "F004", "F005"],
+          "notes": "Initial version uses non-streaming responses. Conversation history is maintained in Gradio state."
+        },
+        {
+          "id": "F012",
+          "name": "Conversation history and multi-turn support",
+          "priority": 2,
+          "status": "failing",
+          "acceptance_criteria": [
+            "Full conversation history (all user + assistant messages) is sent with each request",
+            "The DatabricksOpenAI input array includes all prior turns, not just the latest message",
+            "A 'Clear' button resets the conversation state",
+            "Switching agents via dropdown also clears conversation (with a confirmation or auto-clear)"
+          ],
+          "dependencies": ["F011"],
+          "notes": "Gradio Chatbot component naturally supports multi-turn display; the key is sending full history to the API."
+        },
+        {
+          "id": "F013",
+          "name": "MLflow trace tagging with agent_type metadata",
+          "priority": 3,
+          "status": "failing",
+          "acceptance_criteria": [
+            "Each frontend request is wrapped in an mlflow.trace() context that sets agent_type tag",
+            "Traces are logged to the shared MLflow experiment (configurable via env var)",
+            "Traces include the agent_type, timestamp, and user question as attributes",
+            "Traces are visible in the MLflow UI filtered by agent_type tag"
+          ],
+          "dependencies": ["F011"],
+          "notes": "Uses mlflow.start_span() or @mlflow.trace decorator to wrap each request."
+        },
+        {
+          "id": "F014",
+          "name": "Side-by-side comparison mode",
+          "priority": 4,
+          "status": "failing",
+          "acceptance_criteria": [
+            "A toggle or tab switches between 'Single Agent' and 'Compare' modes",
+            "In compare mode, two agent dropdowns are shown and the user message is sent to both agents",
+            "Responses are displayed side-by-side in two columns with agent labels",
+            "Both requests run in parallel (threaded) to minimize wait time"
+          ],
+          "dependencies": ["F012"],
+          "notes": "Compare mode uses non-streaming (invoke) for simplicity. Parallel execution via concurrent.futures."
+        },
+        {
+          "id": "F015",
+          "name": "Suggested questions from eval dataset categories",
+          "priority": 5,
+          "status": "failing",
+          "acceptance_criteria": [
+            "The UI shows 4-6 clickable suggested question buttons below the chat input",
+            "Suggested questions are sampled from the eval_dataset.tsv across different categories",
+            "Clicking a suggestion populates and auto-submits the chat input",
+            "Suggestions refresh or rotate to show variety"
+          ],
+          "dependencies": ["F011", "F003"],
+          "notes": "Nice UX touch that also makes demo/testing faster."
+        },
+        {
+          "id": "F016",
+          "name": "Databricks App deployment configuration (databricks.yml)",
+          "priority": 6,
+          "status": "failing",
+          "acceptance_criteria": [
+            "shared-frontend/databricks.yml defines the app with name 'shared-agent-frontend'",
+            "Config includes MLflow experiment resource with CAN_MANAGE permission",
+            "Config includes serving endpoint permissions for all agent app endpoints",
+            "App command uses uv run to start the Gradio server",
+            "databricks bundle validate passes without errors"
+          ],
+          "dependencies": ["F011"],
+          "notes": "Follow the same DABs pattern as plain-python-agent-app/databricks.yml."
+        },
+        {
+          "id": "F017",
+          "name": "Response metadata display (latency, agent type, model info)",
+          "priority": 7,
+          "status": "failing",
+          "acceptance_criteria": [
+            "Each agent response shows the elapsed time (latency) below the response text",
+            "The active agent type is shown as a badge or label on each response message",
+            "In comparison mode, latency is shown for each agent independently"
+          ],
+          "dependencies": ["F014"],
+          "notes": "Simple wall-clock timing. No token-level metrics in v1."
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 17,
+    "passing": 0,
+    "failing": 17,
+    "skipped": 0
+  }
+}
