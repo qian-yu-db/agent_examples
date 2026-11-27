@@ -203,6 +203,7 @@ else:
           parsed:document:elements IS NOT NULL
           AND CAST(parsed:error_status AS STRING) IS NULL
       )
+      where cast(items:type as string) NOT IN ('page_number', 'page_header', 'page_footer')
     )
 
     select

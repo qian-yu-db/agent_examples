@@ -1,0 +1,76 @@
+bundle:
+  name: supervisor_api_agent
+
+resources:
+  experiments:
+    agent_experiment:
+      name: /Users/${workspace.current_user.userName}/${bundle.name}-${bundle.target}
+
+  apps:
+    supervisor_api_agent:
+      name: "agent-supervisor-api"
+      description: "Databricks Supervisor API (hosted-tool loop) for equity research"
+      source_code_path: ./
+      resources:
+        - name: 'experiment'
+          experiment:
+            experiment_id: "${resources.experiments.agent_experiment.id}"
+            permission: 'CAN_MANAGE'
+
+        - name: 'uc_ticker_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'uc_sector_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'uc_web_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_web_tavily'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'sec_10k_ka'
+          serving_endpoint:
+            name: 'ka-fc5417e4-endpoint'
+            permission: 'CAN_QUERY'
+
+        - name: 'genie_financials'
+          genie_space:
+            name: 'Financial Statements Analysis'
+            space_id: '01f1316c774f1fe4acb05d87a9114eae'
+            permission: 'CAN_RUN'
+
+        # Genie queries underlying tables as the app SP — grant SELECT on each.
+        - name: 'genie_table_balance_sheets'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.balance_sheets'
+            securable_type: 'TABLE'
+            permission: 'SELECT'
+
+        - name: 'genie_table_income_statements'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.income_statements'
+            securable_type: 'TABLE'
+            permission: 'SELECT'
+
+        - name: 'genie_table_cashflow'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.cashflow'
+            securable_type: 'TABLE'
+            permission: 'SELECT'
+
+        - name: 'llm_endpoint'
+          serving_endpoint:
+            name: 'databricks-claude-sonnet-4-5'
+            permission: 'CAN_QUERY'
+
+targets:
+  dev:
+    mode: development
+    default: true

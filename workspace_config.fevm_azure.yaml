@@ -1,0 +1,46 @@
+# Workspace Configuration for fevm-azure
+profile: fevm-azure
+catalog: serverless_stable_bf2875_catalog
+schema: agents
+
+volumes:
+  financial_data: financial_data
+  sec_docs: sec_docs
+
+table_prefix: sec_docs
+
+vector_search:
+  endpoint_name: fevm-vs-endpoint-1
+  embedding_model: databricks-gte-large-en
+
+llm_endpoints:
+  default: databricks-claude-sonnet-4
+  high_capacity: databricks-claude-sonnet-4-5
+  transformation: databricks-claude-sonnet-4
+  quality_filter: databricks-claude-sonnet-4
+
+genie_space_id: "01f1316c774f1fe4acb05d87a9114eae"
+genie_space:
+  title: "Financial Statements Analysis"
+  description: "Explore balance sheets, income statements, and cash flow statements for S&P 500 companies. Use natural language to query financial metrics, compare companies, and analyze trends."
+  tables:
+    - balance_sheets
+    - income_statements
+    - cashflow
+  sample_questions:
+    - "What was Apple total revenue in 2024?"
+    - "Compare the gross margins of NVDA and AAPL"
+    - "Which company had the highest net income in 2023?"
+    - "Show me the debt-to-equity ratio for MSFT"
+    - "What are the cash flow trends for GOOGL over the last 3 years?"
+  warehouse_id: ""  # Auto-detected if empty
+
+tavily:
+  secret_scope: agent_secrets
+  secret_key: tavily_api_key
+  connection_name: tavily_api
+
+local_data:
+  financials_dir: data/financials
+  sec_docs_dir: data/sec_docs
+  industry_dir: data/industry

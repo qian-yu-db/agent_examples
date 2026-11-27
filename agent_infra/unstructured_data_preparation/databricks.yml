@@ -4,7 +4,7 @@ bundle:
 variables:
   catalog:
     description: Unity Catalog name
-    default: fins_genai
+    default: serverless_stable_bf2875_catalog
   schema:
     description: Schema name for tables
     default: agents

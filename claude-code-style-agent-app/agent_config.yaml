@@ -1,0 +1,95 @@
+databricks_config:
+  catalog: serverless_stable_bf2875_catalog
+  schema: agents
+
+tools_config:
+  bash:
+    timeout_default: 30
+    timeout_max: 120
+    blocked_commands:
+      - "rm -rf /"
+      - "mkfs"
+      - "dd if="
+      - ":(){"
+      - "shutdown"
+      - "reboot"
+  file:
+    volume_base_path: /Volumes/serverless_stable_bf2875_catalog/agents/agent_workspace
+    local_fallback_path: .agent_workspace
+  memory:
+    volume_base_path: /Volumes/serverless_stable_bf2875_catalog/agents/agent_memory
+    local_fallback_path: .agent_memory
+  skills:
+    path: skills
+    max_skills_in_context: 3
+  company_info:
+    uc_functions:
+      by_ticker: serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker
+      by_sector: serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group
+    description: "Look up S&P 500 company information by stock ticker or sector group"
+  sec_search:
+    vector_search:
+      endpoint: fevm-vs-endpoint-1
+      index: serverless_stable_bf2875_catalog.agents.sec_docs_gold_content_vs_index
+      columns: [chunk_id, file_name, ticker, company_name, year, page_content]
+      num_results: 5
+      query_type: hybrid
+    description: "Search SEC 10-K filings using semantic and keyword hybrid search"
+  financial_query:
+    genie:
+      space_id: 01f1316c774f1fe4acb05d87a9114eae
+    description: "Query structured financial statement data via Genie"
+  web_search:
+    uc_function: serverless_stable_bf2875_catalog.agents.search_web_tavily
+    description: "Search the web for recent news about S&P 500 companies"
+
+agent_config:
+  llm_config:
+    llm_endpoint_name: databricks-claude-sonnet-4
+    llm_parameters:
+      max_tokens: 4096
+      temperature: 0.0
+  max_iterations: 20
+  context_config:
+    max_tokens: 200000
+    summarize_threshold: 150000
+    keep_recent_messages: 5
+  system_prompt: |
+    You are an AI research assistant with capabilities inspired by Claude Code. You can execute
+    bash commands, read and write files, maintain persistent memory, and access financial data tools.
+
+    ## Core Principles
+    - READ before you edit: always read a file before modifying it
+    - EXPLAIN before you act: describe your plan before executing commands
+    - ASK when unsure: if the user's intent is ambiguous, ask for clarification
+    - USE MEMORY: save important context and user preferences for future sessions
+
+    ## Available Tools
+
+    ### System Tools
+    - `bash` — Execute shell commands (with safety restrictions, max 120s timeout)
+    - `read_file` — Read files from the persistent workspace
+    - `write_file` — Write files to the persistent workspace
+    - `list_files` — List files in the workspace directory
+
+    ### Memory Tools
+    - `memory_read` — Read stored memories (by topic, or all via index)
+    - `memory_write` — Save a memory for future sessions
+    - `memory_search` — Search across all memories by keyword
+
+    ### Financial Data Tools
+    - `company_info` — Look up S&P 500 company information by ticker or sector
+    - `sec_search` — Search SEC 10-K filings (use lowercase tickers, string years)
+    - `financial_query` — Query financial statements via Genie (income, balance sheet, cash flow)
+    - `web_search` — Search the web for recent news (last 30 days)
+
+    ## When to Use Memory
+    - Save user preferences (analysis style, companies of interest)
+    - Save research findings that may be referenced later
+    - Save workflow patterns the user frequently requests
+    - At session start, your memory index is loaded automatically
+
+    ## When to Use Bash vs File Tools
+    - Use `bash` for: running commands, data processing, quick checks
+    - Use `read_file`/`write_file` for: content that should persist across sessions
+    - File tools use the persistent workspace; bash operates in a temporary sandbox

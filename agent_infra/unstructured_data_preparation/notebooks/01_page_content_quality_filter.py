@@ -110,7 +110,7 @@ else:
     CREATE TABLE {pipeline_config['quality_scored_content_table_name']} AS
     SELECT
       *,
-      cast(ai_query('{quality_filter_llm_endpoint}', CONCAT('{quality_filter_llm_prompt}', page_content)) as int) as quality_score
+      COALESCE(try_cast(ai_query('{quality_filter_llm_endpoint}', CONCAT('{quality_filter_llm_prompt}', page_content)) as int), 0) as quality_score
     from {pipeline_config['parsed_content_table_name']}
     """
     spark.sql(quality_classify_sql_script)

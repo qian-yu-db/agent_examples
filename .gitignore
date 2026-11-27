@@ -42,3 +42,6 @@ examples/
 # Claude Code                                                                                                                                     
 .claude/*                                                                                                                                         
 !.claude/CLAUDE.md  
+CLAUDE.md
+*/e2e-chatbot-app-next/.env.example
+*/e2e-chatbot-app-next/.github/

@@ -204,6 +204,8 @@ async def init_agent():
 @invoke()
 async def non_streaming(request: ResponsesAgentRequest) -> ResponsesAgentResponse:
     """Handle non-streaming requests."""
+    mlflow.update_current_trace(tags={"agent_type": "langgraph"})
+
     outputs = [
         event.item
         async for event in streaming(request)
@@ -217,6 +219,8 @@ async def streaming(
     request: ResponsesAgentRequest,
 ) -> AsyncGenerator[ResponsesAgentStreamEvent, None]:
     """Handle streaming requests."""
+    mlflow.update_current_trace(tags={"agent_type": "langgraph"})
+
     agent = await init_agent()
     messages = {"messages": to_chat_completions_input([i.model_dump() for i in request.input])}
 

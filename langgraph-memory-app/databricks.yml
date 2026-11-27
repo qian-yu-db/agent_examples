@@ -1,0 +1,72 @@
+bundle:
+  name: langgraph_memory_agent
+
+resources:
+  experiments:
+    agent_experiment:
+      name: /Users/${workspace.current_user.userName}/${bundle.name}-${bundle.target}
+
+  # TODO: Uncomment to provision a Lakebase database for persistent memory
+  # database_instances:
+  #   memory_lakebase:
+  #     name: memory-lakebase-${bundle.target}
+  #     capacity: CU_1
+
+  apps:
+    langgraph_memory_agent:
+      name: "agent-langgraph-memory"
+      description: "LangGraph supervisor agent with Lakebase-backed short-term and long-term memory"
+      source_code_path: ./
+      resources:
+        - name: 'experiment'
+          experiment:
+            experiment_id: "${resources.experiments.agent_experiment.id}"
+            permission: 'CAN_MANAGE'
+
+        - name: 'uc_ticker_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'uc_sector_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'uc_web_search'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.search_web_tavily'
+            securable_type: 'FUNCTION'
+            permission: 'EXECUTE'
+
+        - name: 'vs_sec_docs'
+          uc_securable:
+            securable_full_name: 'serverless_stable_bf2875_catalog.agents.sec_docs_gold_content_vs_index'
+            securable_type: 'TABLE'
+            permission: 'SELECT'
+
+        - name: 'genie_financials'
+          genie_space:
+            name: 'Financial Statements Analysis'
+            space_id: '01f1316c774f1fe4acb05d87a9114eae'
+            permission: 'CAN_RUN'
+
+        - name: 'llm_endpoint'
+          serving_endpoint:
+            name: 'databricks-claude-sonnet-4'
+            permission: 'CAN_QUERY'
+
+        # TODO: Uncomment to bind the Lakebase database for persistent memory
+        # - name: 'database'
+        #   description: "Lakebase database for conversation memory and user preferences"
+        #   database:
+        #     database_name: databricks_postgres
+        #     instance_name: ${resources.database_instances.memory_lakebase.name}
+        #     permission: CAN_CONNECT_AND_CREATE
+
+targets:
+  dev:
+    mode: development
+    default: true

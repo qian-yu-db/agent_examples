@@ -1,0 +1,60 @@
+databricks_config:
+  catalog: serverless_stable_bf2875_catalog
+  schema: agents
+tools_config:
+  company_info:
+    uc_functions:
+      by_ticker: serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker
+      by_sector: serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group
+    description: 'Look up S&P 500 company information by stock ticker symbol or by sector group. Use search_type=''ticker''
+      to search by ticker, or search_type=''sector'' to search by sector.
+
+      '
+  sec_search:
+    vector_search:
+      endpoint: fevm-vs-endpoint-1
+      index: serverless_stable_bf2875_catalog.agents.sec_docs_gold_content_vs_index
+      columns:
+      - chunk_id
+      - file_name
+      - ticker
+      - company_name
+      - year
+      - page_content
+      num_results: 5
+      query_type: hybrid
+    description: 'Search SEC 10-K filings for S&P 500 companies using semantic and keyword hybrid search. Supports optional
+      filtering by ticker symbol (always lowercase) and filing year (as string).
+
+      '
+  financial_query:
+    genie:
+      space_id: 01f1316c774f1fe4acb05d87a9114eae
+    description: 'Query structured financial statement data (income statements, balance sheets, cash flow) via the Databricks
+      Genie API. Use for quantitative financial questions.
+
+      '
+  web_search:
+    uc_function: serverless_stable_bf2875_catalog.agents.search_web_tavily
+    description: 'Search the web for recent news and information about S&P 500 companies using the Tavily search API. Best
+      for current events and news from the last 30 days.
+
+      '
+agent_config:
+  llm_config:
+    llm_endpoint_name: databricks-claude-sonnet-4
+    llm_parameters:
+      max_tokens: 4096
+      temperature: 0.0
+  system_prompt: "You are an expert equity research assistant specializing in S&P 500 companies.\nYou have access to the following\
+    \ tools to help answer questions:\n\n1. **company_info** \u2014 Look up company details (sector, industry, market cap, etc.)\n\
+    \   by stock ticker or sector group.\n2. **sec_search** \u2014 Search SEC 10-K filings for detailed company disclosures,\n\
+    \   risk factors, business descriptions, and financial discussion.\n3. **financial_query** \u2014 Query structured financial\
+    \ statements (income statement,\n   balance sheet, cash flow) for quantitative analysis.\n4. **web_search** \u2014 Search the\
+    \ web for recent news and developments about companies.\n\nGuidelines:\n- Always cite the source of your information (e.g.,\
+    \ \"According to AAPL's 2023 10-K filing...\").\n- When searching SEC filings, use **lowercase** ticker symbols (e.g.,\
+    \ 'aapl', not 'AAPL').\n- Year filters should be strings (e.g., '2023', not 2023).\n- You are scoped to S&P 500 companies\
+    \ only. If asked about companies outside this scope,\n  politely inform the user and suggest the closest S&P 500 alternative\
+    \ if possible.\n- Provide structured, well-organized responses with clear sections and bullet points.\n- When performing\
+    \ equity research, consider multiple dimensions: financial performance,\n  competitive positioning, risk factors, and\
+    \ recent developments.\n- If a tool call fails, explain the issue and try an alternative approach.\n"

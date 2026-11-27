@@ -1,0 +1,59 @@
+# Workspace Configuration — Single source of truth for all data prep and agent configs.
+# Copy this file, update values for your workspace, and run:
+#   uv run python setup_workspace.py all --config <your-copy>.yaml
+
+# Databricks CLI profile (from ~/.databrickscfg)
+profile: DEFAULT
+
+# Unity Catalog
+catalog: fins_genai
+schema: agents
+
+# Volumes (created inside catalog.schema)
+volumes:
+  financial_data: financial_data
+  sec_docs: sec_docs
+
+# Table prefix for unstructured pipeline output tables
+table_prefix: sec_docs
+
+# Vector Search
+vector_search:
+  endpoint_name: one-env-shared-endpoint-10
+  embedding_model: databricks-gte-large-en
+
+# LLM Endpoints
+llm_endpoints:
+  default: databricks-claude-sonnet-4
+  high_capacity: databricks-claude-sonnet-4-5
+  transformation: databricks-gpt-oss-120b
+  quality_filter: databricks-claude-sonnet-4
+
+# Genie Space
+genie_space_id: "01f0e835975712dfb706d68f72a93622"
+genie_space:
+  title: "Financial Statements Analysis"
+  description: "Explore balance sheets, income statements, and cash flow statements for S&P 500 companies. Use natural language to query financial metrics, compare companies, and analyze trends."
+  tables:
+    - balance_sheets
+    - income_statements
+    - cashflow
+  sample_questions:
+    - "What was Apple total revenue in 2024?"
+    - "Compare the gross margins of NVDA and AAPL"
+    - "Which company had the highest net income in 2023?"
+    - "Show me the debt-to-equity ratio for MSFT"
+    - "What are the cash flow trends for GOOGL over the last 3 years?"
+  warehouse_id: ""  # Auto-detected if empty
+
+# Web Search (Tavily)
+tavily:
+  secret_scope: LLM_tokens_qyu
+  secret_key: tavily
+  connection_name: tavily_api
+
+# Local data paths (relative to project root)
+local_data:
+  financials_dir: data/financials
+  sec_docs_dir: data/sec_docs
+  industry_dir: data/industry

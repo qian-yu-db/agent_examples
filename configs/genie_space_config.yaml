@@ -1,0 +1,193 @@
+# Genie Space Knowledge Store Configuration
+# Used by scripts/create_genie_space.py to create or update a Genie Space
+# with instructions, SQL examples, joins, and measures.
+
+# --- Space metadata ---
+title: "Financial Statements Analysis"
+description: >
+  Explore balance sheets, income statements, and cash flow statements
+  for S&P 500 companies. Use natural language to query financial metrics,
+  compare companies, and analyze trends across years.
+
+# --- Tables ---
+tables:
+  - identifier: balance_sheets
+    description: >
+      Annual balance sheet data for S&P 500 companies. Contains assets,
+      liabilities, equity, and derived ratios (ROA, ROE, P/B). Company
+      is identified by stock ticker (e.g., AAPL, NVDA). Year is an integer.
+    entity_matching_columns:
+      - Company
+
+  - identifier: income_statements
+    description: >
+      Annual income statement data for S&P 500 companies. Contains revenue,
+      cost of goods sold, operating income, net income, EBITDA, margins,
+      and EPS. Company is identified by stock ticker. Year is an integer.
+    entity_matching_columns:
+      - Company
+
+  - identifier: cashflow
+    description: >
+      Annual cash flow statement data for S&P 500 companies. Contains
+      operating cash flow, investing cash flow, financing cash flow,
+      free cash flow, and capital allocation items. Company is identified
+      by stock ticker. Year is an integer.
+    entity_matching_columns:
+      - Company
+
+# --- Text instructions ---
+text_instructions:
+  - >
+    All financial values are in USD and stored as doubles. When displaying monetary values,
+    format them with appropriate scale (e.g., $365.8B for billions, $94.7M for millions).
+    Round to 1-2 decimal places for readability.
+  - >
+    The Company column contains stock ticker symbols (e.g., AAPL for Apple, NVDA for NVIDIA,
+    MSFT for Microsoft, GOOGL for Alphabet/Google, AMZN for Amazon, META for Meta/Facebook,
+    TSLA for Tesla). When users mention company names, map them to the correct ticker.
+  - >
+    Year is stored as a bigint (e.g., 2024, not '2024'). When filtering by year,
+    use integer comparison (WHERE Year = 2024), not string comparison.
+  - >
+    When comparing companies, always include the Company ticker and Year columns
+    in the output for clarity. Order results by Company, then Year.
+  - >
+    For profitability analysis, key metrics are: Revenue, Operating_income, Net_income,
+    EBITDA (from income_statements), and Net_profit_margin (already calculated).
+    For margin calculations, use: Gross_margin = (Revenue - Cost_of_goods_sold) / Revenue.
+  - >
+    For leverage/solvency analysis, use: Debt_to_equity = Total_liabilities / Total_equity,
+    Current_ratio = Total_current_assets / (Total_accounts_payable + Short_term_borrowings + Current_portion_long_term_debt).
+  - >
+    For cash flow analysis, Free_cash_flow is already calculated in the cashflow table.
+    Unlevered_free_cash_flow is also available. Use Cash_from_operations for operating cash flow.
+  - >
+    When users ask about "growth" or "trends", calculate year-over-year change as:
+    (current_year_value - prior_year_value) / ABS(prior_year_value) * 100. Use LAG() window function.
+
+# --- Join specifications ---
+# Tables join on Company + Year (composite key)
+join_specs:
+  - left_table: income_statements
+    right_table: balance_sheets
+    condition: "income_statements.Company = balance_sheets.Company AND income_statements.Year = balance_sheets.Year"
+    relationship_type: one_to_one
+
+  - left_table: income_statements
+    right_table: cashflow
+    condition: "income_statements.Company = cashflow.Company AND income_statements.Year = cashflow.Year"
+    relationship_type: one_to_one
+
+  - left_table: balance_sheets
+    right_table: cashflow
+    condition: "balance_sheets.Company = cashflow.Company AND balance_sheets.Year = cashflow.Year"
+    relationship_type: one_to_one
+
+# --- SQL examples (curated queries → "Trusted" responses) ---
+example_queries:
+  - question: "What was Apple's revenue in 2024?"
+    sql: >
+      SELECT Company, Year, Revenue, Net_income, Net_profit_margin
+      FROM {catalog}.{schema}.income_statements
+      WHERE Company = 'AAPL' AND Year = 2024
+
+  - question: "Compare the gross margins of NVDA and AAPL over the last 3 years"
+    sql: >
+      SELECT Company, Year,
+        Revenue,
+        Cost_of_goods_sold,
+        ROUND((Revenue - Cost_of_goods_sold) / Revenue * 100, 2) AS gross_margin_pct
+      FROM {catalog}.{schema}.income_statements
+      WHERE Company IN ('NVDA', 'AAPL') AND Year >= 2022
+      ORDER BY Company, Year
+
+  - question: "Which company had the highest net income in 2023?"
+    sql: >
+      SELECT Company, Year, Net_income, Revenue, Net_profit_margin
+      FROM {catalog}.{schema}.income_statements
+      WHERE Year = 2023
+      ORDER BY Net_income DESC
+      LIMIT 5
+
+  - question: "Show me the debt-to-equity ratio for MSFT"
+    sql: >
+      SELECT Company, Year,
+        Total_liabilities,
+        Total_equity,
+        ROUND(Total_liabilities / Total_equity, 2) AS debt_to_equity
+      FROM {catalog}.{schema}.balance_sheets
+      WHERE Company = 'MSFT'
+      ORDER BY Year
+
+  - question: "What are the cash flow trends for GOOGL over the last 3 years?"
+    sql: >
+      SELECT Company, Year,
+        Cash_from_operations,
+        Cash_from_investing,
+        Cash_from_financing,
+        Free_cash_flow
+      FROM {catalog}.{schema}.cashflow
+      WHERE Company = 'GOOGL' AND Year >= 2022
+      ORDER BY Year
+
+  - question: "Show revenue growth year-over-year for AMZN"
+    sql: >
+      SELECT Company, Year, Revenue,
+        LAG(Revenue) OVER (PARTITION BY Company ORDER BY Year) AS prior_year_revenue,
+        ROUND((Revenue - LAG(Revenue) OVER (PARTITION BY Company ORDER BY Year))
+          / ABS(LAG(Revenue) OVER (PARTITION BY Company ORDER BY Year)) * 100, 2) AS yoy_growth_pct
+      FROM {catalog}.{schema}.income_statements
+      WHERE Company = 'AMZN'
+      ORDER BY Year
+
+  - question: "Compare total assets and return on equity across all companies in 2024"
+    sql: >
+      SELECT Company,
+        Total_assets,
+        Total_equity,
+        Return_on_equity,
+        Return_on_assets
+      FROM {catalog}.{schema}.balance_sheets
+      WHERE Year = 2024
+      ORDER BY Return_on_equity DESC
+
+# --- Reusable SQL snippets (measures) ---
+measures:
+  - alias: gross_margin_pct
+    display_name: "Gross Margin %"
+    sql: "ROUND((Revenue - Cost_of_goods_sold) / Revenue * 100, 2)"
+    synonyms: ["gross margin", "gross profit margin"]
+
+  - alias: debt_to_equity
+    display_name: "Debt-to-Equity Ratio"
+    sql: "ROUND(Total_liabilities / Total_equity, 2)"
+    synonyms: ["D/E ratio", "leverage ratio"]
+
+  - alias: yoy_revenue_growth
+    display_name: "YoY Revenue Growth %"
+    sql: "ROUND((Revenue - LAG(Revenue) OVER (PARTITION BY Company ORDER BY Year)) / ABS(LAG(Revenue) OVER (PARTITION BY Company ORDER BY Year)) * 100, 2)"
+    synonyms: ["revenue growth", "top line growth"]
+
+  - alias: operating_margin_pct
+    display_name: "Operating Margin %"
+    sql: "ROUND(Operating_income / Revenue * 100, 2)"
+    synonyms: ["operating margin", "EBIT margin"]
+
+  - alias: net_margin_pct
+    display_name: "Net Profit Margin %"
+    sql: "ROUND(Net_income / Revenue * 100, 2)"
+    synonyms: ["net margin", "profit margin", "bottom line margin"]
+
+  - alias: fcf_yield
+    display_name: "FCF to Revenue %"
+    sql: "ROUND(Free_cash_flow / Revenue * 100, 2)"
+    synonyms: ["free cash flow yield", "FCF margin"]
+
+# --- Sample questions (shown in chat UI) ---
+sample_questions:
+  - "What was Apple's revenue in 2024?"
+  - "Compare the gross margins of NVDA and AAPL over the last 3 years"
+  - "Which company had the highest net income in 2023?"
+  - "Show me the debt-to-equity ratio for MSFT"
+  - "What are the cash flow trends for GOOGL over the last 3 years?"

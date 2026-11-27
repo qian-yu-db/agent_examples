@@ -1,0 +1,31 @@
+resources:
+  jobs:
+    streaming_data_prep_job:
+      name: streaming_data_prep_job
+
+      # Serverless environment configuration
+      environments:
+        - environment_key: serverless_env
+          spec:
+            client: "5"
+            dependencies:
+              - databricks-vectorsearch
+
+      tasks:
+        - task_key: streaming_pipeline
+          environment_key: serverless_env
+          notebook_task:
+            notebook_path: ../notebooks/03_streaming_pipeline.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              document_volume: ${var.document_volume}
+              table_prefix: ${var.table_prefix}
+
+      # Schedule to run every 10 minutes (availableNow trigger processes and stops)
+      schedule:
+        quartz_cron_expression: "0 */10 * * * ?"
+        timezone_id: "UTC"
+        pause_status: PAUSED
+
+      max_concurrent_runs: 1

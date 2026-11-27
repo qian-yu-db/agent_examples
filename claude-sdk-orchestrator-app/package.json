@@ -1,0 +1,8 @@
+{
+  "name": "claude-sdk-orchestrator-app",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

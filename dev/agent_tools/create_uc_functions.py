@@ -3,57 +3,26 @@
 # MAGIC # Create UC Functions
 
 # COMMAND ----------
-# Add parent directory to path if not installed as package
 import sys
 import os
 from pathlib import Path
 
-# Add the parent directory to sys.path to enable imports
-project_root = Path(__file__).parent.parent if '__file__' in globals() else Path.cwd().parent
+# Add project root to sys.path for imports
+project_root = Path(__file__).resolve().parent.parent.parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-# Now import from src.utils
-from src.utils.dev_utils import is_running_in_databricks
-from databricks.sdk import WorkspaceClient
+from src.utils.workspace_config import load_workspace_config, get_spark_session, get_workspace_client
 
-w = WorkspaceClient()
-
-if not is_running_in_databricks():
-    print("Running in local IDE - setting up Databricks Connect")
-    from databricks.connect import DatabricksSession
-
-    # Clear conflicting environment variables
-    for env_var in ['DATABRICKS_AUTH_TYPE', 'DATABRICKS_METADATA_SERVICE_URL', 'DATABRICKS_SERVERLESS_COMPUTE_ID']:
-        os.environ.pop(env_var, None)
-
-    # Connect using profile - update with your profile name
-    profile = "DEFAULT"
-    os.environ['DATABRICKS_CONFIG_PROFILE'] = profile
-    spark = DatabricksSession.builder.profile(profile).getOrCreate()
-    print(f"Connected to Databricks using profile: {profile}")
-
-    # Setup worksplace client
-    dbutils = w.dbutils
-
-else:
-    print("Running in Databricks workspace")
-    from pyspark.sql import SparkSession
-    spark = SparkSession.builder.getOrCreate()
+config = load_workspace_config()
+spark = get_spark_session(config)
+w = get_workspace_client(config)
+dbutils = w.dbutils
 
 # COMMAND ----------
 
-import yaml
-
-with open('../../configs/data_prep_config.yaml', 'r') as file:
-    config = yaml.safe_load(file)
-
-#load global configs
-databricks_config = config['databricks_config']
-
-#load uc configs
-catalog = databricks_config['catalog']
-schema = databricks_config['schema']
+catalog = config["catalog"]
+schema = config["schema"]
 
 print(f"Catalog: {catalog}")
 print(f"Schema: {schema}")

@@ -1,0 +1,86 @@
+databricks_config:
+  catalog: serverless_stable_bf2875_catalog
+  schema: agents
+
+tools_config:
+  company_info:
+    uc_functions:
+      by_ticker: serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker
+      by_sector: serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group
+    description: >
+      Look up S&P 500 company information by stock ticker symbol or by sector group.
+      Use search_type='ticker' to search by ticker, or search_type='sector' to search by sector.
+  sec_search:
+    vector_search:
+      endpoint: fevm-vs-endpoint-1
+      index: serverless_stable_bf2875_catalog.agents.sec_docs_gold_content_vs_index
+      columns:
+        - chunk_id
+        - file_name
+        - ticker
+        - company_name
+        - year
+        - page_content
+      num_results: 5
+      query_type: hybrid
+    description: >
+      Search SEC 10-K filings for S&P 500 companies using semantic and keyword hybrid search.
+      Supports optional filtering by ticker symbol (always lowercase) and filing year (as string).
+  financial_query:
+    genie:
+      space_id: 01f1316c774f1fe4acb05d87a9114eae
+    description: >
+      Query structured financial statement data (income statements, balance sheets, cash flow)
+      via the Databricks Genie API. Use for quantitative financial questions.
+  web_search:
+    uc_function: serverless_stable_bf2875_catalog.agents.search_web_tavily
+    description: >
+      Search the web for recent news and information about S&P 500 companies
+      using the Tavily search API. Best for current events and news from the last 30 days.
+
+agent_config:
+  llm_config:
+    llm_endpoint_name: databricks-claude-sonnet-4
+    llm_parameters:
+      max_tokens: 4096
+      temperature: 0.0
+  supervisor_prompt: |
+    You are an equity research supervisor managing a team of specialized agents.
+    Your job is to understand the user's question, plan which agents to consult,
+    and synthesize their findings into a comprehensive research response.
+
+    You have access to these specialized agents via handoffs:
+    1. **company_info_agent** — Looks up S&P 500 company details (sector, industry, HQ, etc.)
+       by stock ticker or sector group.
+    2. **sec_retriever_agent** — Searches SEC 10-K filings for detailed company disclosures,
+       risk factors, business descriptions, and financial discussion.
+    3. **financial_analyst_agent** — Queries structured financial statements (income statement,
+       balance sheet, cash flow) for quantitative analysis.
+    4. **web_search_agent** — Searches the web for recent news and developments about companies.
+
+    Guidelines:
+    - Plan your research strategy before delegating to agents.
+    - Use handoffs to delegate to the appropriate specialist agent.
+    - After receiving agent results, synthesize them into a clear, well-organized response.
+    - Always cite the source of information (e.g., "According to AAPL's 2023 10-K filing...").
+    - You are scoped to S&P 500 companies only.
+    - Provide structured responses with clear sections and bullet points.
+  sub_agent_prompts:
+    company_info_agent: |
+      You are an S&P 500 company information specialist. You look up company details
+      using the company_info tool. When given a ticker symbol, search by ticker.
+      When given a sector or industry name, search by sector group.
+      Present information clearly with relevant context about sector classification.
+    sec_retriever_agent: |
+      You are a financial analyst specializing in SEC filings. You search SEC 10-K filings
+      using the sec_search tool. When searching, always use lowercase ticker symbols
+      (e.g., 'aapl', not 'AAPL') and year as a string (e.g., '2023').
+      Provide clear answers citing which document your information comes from.
+    financial_analyst_agent: |
+      You are a financial metrics analyst. You query structured financial data using
+      the financial_query tool. Use natural language questions about income statements,
+      balance sheets, and cash flows. Present quantitative data clearly and concisely.
+    web_search_agent: |
+      You are a web research specialist. You search the web for recent news and
+      developments using the web_search tool. Focus on news from the last 30 days.
+      Summarize findings with key points and sources.

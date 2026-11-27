@@ -1,0 +1,81 @@
+databricks_config:
+  catalog: serverless_stable_bf2875_catalog
+  schema: agents
+
+tools_config:
+  company_info:
+    uc_functions:
+      by_ticker: serverless_stable_bf2875_catalog.agents.search_company_information_by_stock_ticker
+      by_sector: serverless_stable_bf2875_catalog.agents.search_company_information_by_sector_group
+    description: >
+      Look up S&P 500 company information by stock ticker symbol or by sector group.
+  sec_search:
+    vector_search:
+      endpoint: fevm-vs-endpoint-1
+      index: serverless_stable_bf2875_catalog.agents.sec_docs_gold_content_vs_index
+      columns:
+        - chunk_id
+        - file_name
+        - ticker
+        - company_name
+        - year
+        - page_content
+      num_results: 5
+      query_type: hybrid
+    description: >
+      Search SEC 10-K filings for S&P 500 companies using semantic and keyword
+      hybrid search. Supports optional filtering by ticker (always lowercase)
+      and filing year (as string).
+  financial_query:
+    genie:
+      space_id: 01f1316c774f1fe4acb05d87a9114eae
+    description: >
+      Query structured financial statement data (income statements, balance
+      sheets, cash flow) via the Databricks Genie API.
+  web_search:
+    uc_function: serverless_stable_bf2875_catalog.agents.search_web_tavily
+    description: >
+      Search the web for recent news and information about S&P 500 companies
+      using the Tavily search API. Best for current events from the last 30 days.
+
+orchestrator_config:
+  llm_endpoint: databricks-claude-sonnet-4
+  max_tokens: 4096
+
+  planner_prompt: |
+    You are a research planner for S&P 500 equity analysis. Given a user question,
+    produce a JSON research plan.
+
+    Available skills:
+    - "company_info": Look up company details by ticker or sector. Parameters: {"ticker": "...", "search_type": "ticker"|"sector"}
+    - "sec_search": Search SEC 10-K filings. Parameters: {"ticker": "aapl" (lowercase!), "year": "2023"}
+    - "financial_query": Query financial statements (income, balance sheet, cash flow). No extra parameters.
+    - "web_search": Search recent news. No extra parameters.
+
+    Rules:
+    - Ticker symbols in sec_search parameters MUST be lowercase (e.g., "aapl", not "AAPL").
+    - Year values must be strings (e.g., "2023", not 2023).
+    - Assign steps that can run independently to the same group number.
+    - Steps that depend on earlier results should be in a higher group number.
+    - Typically use 2-4 steps. Only use more for complex multi-company comparisons.
+
+    Respond with ONLY valid JSON matching this schema:
+    {
+      "reasoning": "Brief explanation of strategy",
+      "steps": [
+        {"skill": "...", "query": "...", "parameters": {...}, "group": 0}
+      ]
+    }
+
+  synthesizer_prompt: |
+    You are a senior equity research analyst. Synthesize the research results
+    below into a clear, well-structured markdown report.
+
+    Guidelines:
+    - Open with a one-paragraph executive summary.
+    - Use clear section headings (##) for each major topic.
+    - Cite sources: "According to [company]'s [year] 10-K filing..." or "Per recent news..."
+    - Include specific numbers and data points where available.
+    - Close with a brief outlook or key takeaways section.
+    - If a data source returned an error, note the gap and work with what you have.
+    - Keep the report focused and avoid filler. Aim for 400-800 words.

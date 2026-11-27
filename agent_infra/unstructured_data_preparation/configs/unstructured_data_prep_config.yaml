@@ -1,6 +1,6 @@
 # transformation configs
 transformation_config:
-    llm_endpoint_name: databricks-gpt-oss-120b
+    llm_endpoint_name: databricks-claude-sonnet-4
     prompt: "Given the following stock ticker: [list your tickers here, e.g., AAPL, MSFT, GOOGl], return the company name. RETURN ONLY THE COMPANY NAME AND NOTHING ELSE."
 
 # chunk (page) quality filter configs
@@ -22,4 +22,9 @@ chunk_quality_classify_config:
 # vector search configs
 vector_search_config:
   embedding_model: databricks-gte-large-en
-  vector_search_endpoint: one-env-shared-endpoint-10
+  vector_search_endpoint: fevm-vs-endpoint-1
+
+# streaming pipeline configs
+streaming_config:
+  vs_pipeline_type: TRIGGERED
+  checkpoint_sub_path: _checkpoints/streaming_pipeline
